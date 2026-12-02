@@ -530,4 +530,325 @@
 
       ctx.strokeStyle = "rgba(255,255,255,0.22)";
       for (let z = 4 - roadScroll; z < 54; z += 4) {
-        const a = proj
+        const a = project(-1.65, 0, z);
+        const b = project(1.65, 0, z);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+    }
+
+    function drawOutsideTruck() {
+      const pl = project(playerX, 0, 3.6);
+      const w = 48 * pl.scale;
+      const h = 52 * pl.scale;
+
+      const tr = project(playerX, 0, 5.4);
+      const tw = 50 * tr.scale;
+      const th = 56 * tr.scale;
+      ctx.fillStyle = TRUCKS[selectedTruckId].trailerType === "tanker" ? "#e2e8f0" : "#cbd5e1";
+      ctx.fillRect(tr.x - tw * 0.5, tr.y - th, tw, th);
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(tr.x - tw * 0.5, tr.y - th, tw, th);
+
+      ctx.fillStyle = truckColor;
+      ctx.fillRect(pl.x - w * 0.5, pl.y - h, w, h);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(pl.x - w * 0.5, pl.y - h, w, h);
+
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(pl.x - w * 0.38, pl.y - h * 0.82, w * 0.76, h * 0.32);
+    }
+
+    function drawCabinView() {
+      const steerAngle = -playerX * 0.45;
+      const dashTop = height * 0.66;
+
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fillRect(16, height * 0.34, 72, 110);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(16, height * 0.34, 72, 110);
+
+      ctx.fillStyle = "#111827";
+      ctx.fillRect(0, dashTop, width, height - dashTop);
+
+      ctx.fillStyle = "#020617";
+      ctx.fillRect(width * 0.5 - 52, dashTop + 14, 104, 48);
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${Math.round(speedKmh)} KM/H`, width * 0.5, dashTop + 42);
+
+      const swX = width * 0.28;
+      const swY = height * 0.82;
+      const swR = Math.min(width, height) * 0.12;
+      ctx.save();
+      ctx.translate(swX, swY);
+      ctx.rotate(steerAngle);
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.arc(0, 0, swR, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(-swR, 0); ctx.lineTo(swR, 0); ctx.moveTo(0, 0); ctx.lineTo(0, swR); ctx.stroke();
+      ctx.restore();
+
+      if (WEATHERS[weatherIndex] === "BARISH") {
+        const wiperAngle = Math.sin(performance.now() * 0.008) * 0.7;
+        ctx.save();
+        ctx.translate(width * 0.5, height * 0.58);
+        ctx.rotate(wiperAngle);
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -110); ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function drawWeatherEffects(dt) {
+      const w = WEATHERS[weatherIndex];
+      if (w === "BARISH") {
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.65)";
+        ctx.lineWidth = 1.5;
+        for (const r of rainDrops) {
+          r.y += r.spd * dt;
+          r.x -= 60 * dt;
+          if (r.y > height) { r.y = -20; r.x = Math.random() * width; }
+          ctx.beginPath(); ctx.moveTo(r.x, r.y); ctx.lineTo(r.x - 4, r.y + r.len); ctx.stroke();
+        }
+      } else if (w === "SNOW") {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+        for (const r of rainDrops) {
+          r.y += (r.spd * 0.25) * dt;
+          r.x += Math.sin(r.y * 0.03) * 25 * dt;
+          if (r.y > height) { r.y = -10; r.x = Math.random() * width; }
+          ctx.beginPath(); ctx.arc(r.x, r.y, 3, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      try {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+
+        drawEnvironment();
+
+        if (state === "PLAYING") {
+          const maxSpd = getTopSpeed();
+          if (holdGas) speedKmh = Math.min(maxSpd, speedKmh + 55 * dt);
+          else if (holdBrake) speedKmh = Math.max(0, speedKmh - 75 * dt);
+          else speedKmh = Math.min(maxSpd * 0.72, Math.max(22, speedKmh + (maxSpd * 0.72 - speedKmh) * 2 * dt));
+
+          const worldSpeed = (speedKmh / 100) * 22;
+          roadScroll = (roadScroll + worldSpeed * dt) % 4;
+          distance += (speedKmh / 3.6) * dt * 2.2;
+          fuel = Math.max(0, fuel - (1.8 + speedKmh * 0.025) * dt);
+
+          if (fuel <= 0) {
+            failMission("Out of fuel! Catch the green Petrol Pump.");
+          } else if (distance >= targetDist) {
+            completeLevel();
+          }
+
+          if (holdLeft) { playerLane = Math.max(0, playerLane - 1); holdLeft = false; }
+          if (holdRight) { playerLane = Math.min(2, playerLane + 1); holdRight = false; }
+          playerX += (LANES[playerLane] - playerX) * Math.min(1, dt * 15);
+
+          spawnCooldown -= dt;
+          if (spawnCooldown <= 0) {
+            spawnEntity();
+            spawnCooldown = Math.max(0.55, 1.05 - level * 0.04);
+          }
+
+          const magnetRange = 0.45 + (upgMagnet - 1) * 0.35;
+          for (let i = roadObjects.length - 1; i >= 0; i--) {
+            const obj = roadObjects[i];
+            obj.z -= (worldSpeed + (obj.type === "traffic" ? 4.5 : 0)) * dt;
+
+            if (!obj.collected && obj.z >= 2.5 && obj.z <= 4.5) {
+              if (obj.type === "coin" && Math.abs(obj.x - playerX) < magnetRange) {
+                obj.collected = true;
+                coins += 10;
+              } else if (obj.type === "fuel" && Math.abs(obj.x - playerX) < 0.65) {
+                obj.collected = true;
+                fuel = Math.min(getMaxFuel(), fuel + 45);
+              } else if (obj.type === "traffic" && Math.abs(obj.x - playerX) < 0.48) {
+                failMission("Hit another vehicle on the road!");
+                break;
+              }
+            }
+
+            if (obj.z < 0.4 || obj.collected) roadObjects.splice(i, 1);
+          }
+
+          updateHud();
+        }
+
+        const sorted = [...roadObjects].sort((a, b) => b.z - a.z);
+        for (const obj of sorted) {
+          const p = project(obj.x, 0, obj.z);
+          if (obj.type === "traffic") {
+            const cw = 46 * p.scale, ch = 48 * p.scale;
+            ctx.fillStyle = "#f97316";
+            ctx.fillRect(p.x - cw * 0.5, p.y - ch, cw, ch);
+            ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
+            ctx.strokeRect(p.x - cw * 0.5, p.y - ch, cw, ch);
+          } else if (obj.type === "fuel") {
+            const fw = 44 * p.scale, fh = 42 * p.scale;
+            ctx.fillStyle = "#22c55e";
+            ctx.fillRect(p.x - fw * 0.5, p.y - fh, fw, fh);
+            ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.max(9, Math.round(13 * p.scale))}px sans-serif`;
+            ctx.textAlign = "center"; ctx.fillText("FUEL", p.x, p.y - fh * 0.4);
+          } else {
+            const r = Math.max(5, 18 * p.scale);
+            ctx.beginPath(); ctx.arc(p.x, p.y - r * 1.4, r, 0, Math.PI * 2);
+            ctx.fillStyle = "#facc15"; ctx.fill();
+          }
+        }
+
+        if (cameraMode === "OUTSIDE") {
+          drawOutsideTruck();
+        } else {
+          drawCabinView();
+        }
+
+        drawWeatherEffects(dt);
+      } catch (err) {
+        // Keep loop alive even on unexpected render hiccups
+      }
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+
+    function renderGarage() {
+      document.getElementById("garageCoins").textContent = coins;
+      document.getElementById("lvlEngine").textContent = upgEngine;
+      document.getElementById("lvlTank").textContent = upgTank;
+      document.getElementById("lvlMagnet").textContent = upgMagnet;
+
+      const listEl = document.getElementById("truckList");
+      listEl.innerHTML = "";
+      TRUCKS.forEach((t) => {
+        const owned = ownedTrucks.includes(t.id);
+        const div = document.createElement("div");
+        div.className = "truck-item" + (selectedTruckId === t.id ? " selected" : "");
+        div.innerHTML = `<b>${t.name}</b><br><span style="color:#94a3b8">${owned ? (selectedTruckId === t.id ? "Selected" : "Tap to Use") : t.price + " Coins"}</span>`;
+        div.onclick = () => {
+          if (owned) {
+            selectedTruckId = t.id;
+          } else if (coins >= t.price) {
+            coins -= t.price;
+            ownedTrucks.push(t.id);
+            selectedTruckId = t.id;
+          }
+          renderGarage();
+        };
+        listEl.appendChild(div);
+      });
+
+      const colorEl = document.getElementById("colorRow");
+      colorEl.innerHTML = "";
+      COLORS.forEach((col) => {
+        const dot = document.createElement("div");
+        dot.className = "color-dot";
+        dot.style.background = col;
+        dot.onclick = () => { truckColor = col; renderGarage(); };
+        colorEl.appendChild(dot);
+      });
+    }
+
+    function openGarage(fromState) {
+      previousStateBeforeGarage = fromState;
+      state = "GARAGE";
+      renderGarage();
+      document.getElementById("garageScreen").classList.remove("hidden");
+    }
+
+    document.getElementById("openGarageStartBtn").onclick = () => {
+      document.getElementById("startScreen").classList.add("hidden");
+      openGarage("MENU");
+    };
+    document.getElementById("openGarageOverBtn").onclick = () => {
+      document.getElementById("overScreen").classList.add("hidden");
+      openGarage("GAMEOVER");
+    };
+    document.getElementById("garageIngameBtn").onclick = () => openGarage("PLAYING");
+
+    document.getElementById("closeGarageBtn").onclick = () => {
+      document.getElementById("garageScreen").classList.add("hidden");
+      if (previousStateBeforeGarage === "PLAYING") {
+        state = "PLAYING";
+        updateHud();
+      } else {
+        document.getElementById("startScreen").classList.remove("hidden");
+        state = "MENU";
+      }
+    };
+
+    document.getElementById("upgEngineBtn").onclick = () => {
+      if (coins >= 50) { coins -= 50; upgEngine += 1; renderGarage(); }
+    };
+    document.getElementById("upgTankBtn").onclick = () => {
+      if (coins >= 50) { coins -= 50; upgTank += 1; fuel = getMaxFuel(); renderGarage(); }
+    };
+    document.getElementById("upgMagnetBtn").onclick = () => {
+      if (coins >= 50) { coins -= 50; upgMagnet += 1; renderGarage(); }
+    };
+
+    document.getElementById("camBtn").onclick = () => {
+      cameraMode = cameraMode === "OUTSIDE" ? "CABIN" : "OUTSIDE";
+      document.getElementById("camBtn").textContent = `CAM: ${cameraMode}`;
+    };
+
+    document.getElementById("weatherBtn").onclick = () => {
+      weatherIndex = (weatherIndex + 1) % WEATHERS.length;
+      syncWeatherUI();
+    };
+
+    document.getElementById("leftBtn").onpointerdown = () => { holdLeft = true; };
+    document.getElementById("rightBtn").onpointerdown = () => { holdRight = true; };
+    document.getElementById("gasBtn").onpointerdown = () => { holdGas = true; };
+    document.getElementById("gasBtn").onpointerup = () => { holdGas = false; };
+    document.getElementById("gasBtn").onpointerleave = () => { holdGas = false; };
+    document.getElementById("brakeBtn").onpointerdown = () => { holdBrake = true; };
+    document.getElementById("brakeBtn").onpointerup = () => { holdBrake = false; };
+    document.getElementById("brakeBtn").onpointerleave = () => { holdBrake = false; };
+
+    window.addEventListener("keydown", (e) => {
+      if (state !== "PLAYING") return;
+      if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") holdLeft = true;
+      if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") holdRight = true;
+      if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") holdGas = true;
+      if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") holdBrake = true;
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") holdGas = false;
+      if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") holdBrake = false;
+    });
+
+    document.getElementById("startBtn").onclick = async () => {
+      try {
+        document.getElementById("startScreen").classList.add("hidden");
+        state = "AD_PAUSED";
+        await playAds(AD_CONFIG.startAdsCount);
+        setupLevel(1);
+        showGameplayUI();
+        state = "PLAYING";
+      } catch (e) {
+        setupLevel(1);
+        showGameplayUI();
+        state = "PLAYING";
+      }
+    };
+
+    document.getElementById("retryBtn").onclick = () => {
+      document.getElementById("overScreen").classList.add("hidden");
+      setupLevel(level);
+      showGameplayUI();
+      state = "PLAYING";
+    };
+  </script>
+</body>
+</html>
